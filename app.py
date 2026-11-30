@@ -302,7 +302,11 @@ with st.sidebar:
         prefix = "laval" if "Лаваль" in scenario_name else "glitz"
         imgs = find_drug_images(prefix)
         for img in imgs:
-            st.image(img, width="stretch")
+            try:
+                st.image(img, width="stretch")
+            except Exception:
+                st.caption(f"⚠️ Файл {img} повреждён или имеет неверный формат")
+
 
     if st.button("🔄 Начать диалог заново", width="stretch"):
         st.session_state.messages = []
