@@ -255,7 +255,7 @@ def extract_score(text: str) -> str:
     match_fallback = re.search(r"(\d+(?:[.,]\d+)?)\s*/\s*10", text)
     return f"{match_fallback.group(1)}/10" if match_fallback else "Нет оценки"
 
-# --- ЭКРАН ВХОДА ---
+# --- ИНИЦИАЛИЗАЦИЯ СОСТОЯНИЯ ---
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "admin_mode" not in st.session_state:
@@ -263,6 +263,7 @@ if "admin_mode" not in st.session_state:
 if "evaluated" not in st.session_state:
     st.session_state.evaluated = False
 
+# --- ЭКРАН ВХОДА ---
 if not st.session_state.authenticated:
     st.markdown("""
     <div class="hero-card">
@@ -306,7 +307,6 @@ with st.sidebar:
                 st.image(img, width="stretch")
             except Exception:
                 st.caption(f"⚠️ Файл {img} повреждён или имеет неверный формат")
-
 
     if st.button("🔄 Начать диалог заново", width="stretch"):
         st.session_state.messages = []
@@ -420,7 +420,7 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# --- ЭКРАНЧИК / ДОСЬЕ ВРАЧА ---
+# --- ДОСЬЕ ВРАЧА ---
 with st.container(border=True):
     st.markdown("#### 👩‍⚕️ Карточка врача: Асель Аскаровна")
     st.markdown(
@@ -464,42 +464,21 @@ if "messages" not in st.session_state:
 if not st.session_state.messages:
     st.info("👋 Поздоровайтесь с Асель Аскаровной и задайте первый ситуационный вопрос.")
 
+# --- ВЫВОД ВСЕЙ ИСТОРИИ СООБЩЕНИЙ ---
 for msg in st.session_state.messages:
     avatar = "🧑‍💼" if msg["role"] == "user" else "👩‍⚕️"
     with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
 
-# --- КНОПКА ЗАВЕРШЕНИЯ ПРЯМО В ЧАТЕ ---
-evaluate_clicked = False
-if st.session_state.messages and not st.session_state.evaluated:
-    st.write("")
-    evaluate_clicked = st.button(
-        "📊 Завершить визит и сохранить результат",
-        width="stretch",
-        type="primary"
-    )
-elif st.session_state.evaluated:
-    st.write("")
-    if st.button("🔄 Начать новую тренировку", width="stretch"):
-        st.session_state.messages = []
-        st.session_state.evaluated = False
-        st.rerun()
-
+# --- ПОЛЕ ВВОДА СООБЩЕНИЯ ---
 user_input = st.chat_input("Напишите реплику Асель Аскаровне...")
-is_evaluation = False
-
-if evaluate_clicked:
-    user_input = "РАЗБОР"
-    is_evaluation = True
 
 if user_input:
-    if user_input.strip().upper() == "РАЗБОР":
-        is_evaluation = True
-
     if not API_KEY:
         st.error("Ошибка: не задан OPENROUTER_API_KEY в Streamlit Secrets!")
         st.stop()
 
+    is_evaluation = user_input.strip().upper() == "РАЗБОР"
     st.session_state.messages.append({"role": "user", "content": user_input})
     with st.chat_message("user", avatar="🧑‍💼"):
         st.markdown(user_input)
@@ -524,4 +503,39 @@ if user_input:
         save_result(st.session_state.employee_name, scenario_name, score, reply, transcript)
         st.session_state.evaluated = True
         st.toast(f"Результат ({score}) и переписка сохранены!", icon="✅")
+
+    st.rerun()
+
+# --- КНОПКА ЗАВЕРШЕНИЯ ВСЕГДА В САМОМ НИЗУ ПОСЛЕ ВСЕХ СООБЩЕНИЙ ---
+if st.session_state.messages and not st.session_state.evaluated:
+    st.write("")
+    if st.button("📊 Завершить визит и сохранить результат", width="stretch", type="primary"):
+        if not API_KEY:
+            st.error("Ошибка: не задан OPENROUTER_API_KEY в Streamlit Secrets!")
+            st.stop()
+
+        st.session_state.messages.append({"role": "user", "content": "РАЗБОР"})
+        client = OpenAI(api_key=API_KEY, base_url="https://openrouter.ai/api/v1")
+
+        with st.spinner("Формирую разбор и сохраняю в базу..."):
+            response = client.chat.completions.create(
+                model=MODEL_NAME,
+                messages=[{"role": "system", "content": SYSTEM_PROMPT}] + st.session_state.messages,
+                temperature=0.6
+            )
+            reply = response.choices[0].message.content
+
+        st.session_state.messages.append({"role": "assistant", "content": reply})
+        score = extract_score(reply)
+        transcript = format_transcript(st.session_state.messages)
+        save_result(st.session_state.employee_name, scenario_name, score, reply, transcript)
+        st.session_state.evaluated = True
+        st.toast(f"Результат ({score}) и переписка сохранены!", icon="✅")
+        st.rerun()
+
+elif st.session_state.evaluated:
+    st.write("")
+    if st.button("🔄 Начать новую тренировку", width="stretch"):
+        st.session_state.messages = []
+        st.session_state.evaluated = False
         st.rerun()
