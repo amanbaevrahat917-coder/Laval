@@ -87,11 +87,12 @@ supabase: Client | None = init_supabase()
 
 def find_drug_images(prefix: str) -> list:
     found = []
-    for suffix in ("_box", "_banner", ""):
-        for ext in ("jpg", "jpeg", "png", "JPG"):
-            path = f"{prefix}{suffix}.{ext}"
-            if os.path.exists(path):
-                found.append(path)
+    files_in_dir = {f.lower(): f for f in os.listdir(".") if os.path.isfile(f)}
+    for suffix in ("_box", "_banner", "_1", "_2", ""):
+        for ext in ("jpg", "jpeg", "png"):
+            target = f"{prefix}{suffix}.{ext}".lower()
+            if target in files_in_dir:
+                found.append(files_in_dir[target])
                 break
     return found
 
@@ -259,6 +260,8 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "admin_mode" not in st.session_state:
     st.session_state.admin_mode = False
+if "evaluated" not in st.session_state:
+    st.session_state.evaluated = False
 
 if not st.session_state.authenticated:
     st.markdown("""
@@ -273,7 +276,7 @@ if not st.session_state.authenticated:
         st.subheader("🔐 Вход в систему")
         emp_name = st.text_input("Ваше ФИО", placeholder="Например: Иванов Иван")
         password = st.text_input("Пароль доступа", type="password")
-        submit = st.form_submit_button("Начать тренировку", use_container_width=True, type="primary")
+        submit = st.form_submit_button("Начать тренировку", width="stretch", type="primary")
 
         if submit:
             if not emp_name.strip():
@@ -299,11 +302,12 @@ with st.sidebar:
         prefix = "laval" if "Лаваль" in scenario_name else "glitz"
         imgs = find_drug_images(prefix)
         for img in imgs:
-            st.image(img, use_container_width=True)
+            st.image(img, width="stretch")
 
-    if st.button("🔄 Начать диалог заново", use_container_width=True):
+    if st.button("🔄 Начать диалог заново", width="stretch"):
         st.session_state.messages = []
         st.session_state.admin_mode = False
+        st.session_state.evaluated = False
         st.rerun()
 
     st.divider()
@@ -315,7 +319,7 @@ with st.sidebar:
 
         if not st.session_state.admin_mode:
             admin_pass = st.text_input("Пароль админа", type="password", key="admin_pass_input")
-            if st.button("Открыть на весь экран", use_container_width=True, type="primary"):
+            if st.button("Открыть на весь экран", width="stretch", type="primary"):
                 if admin_pass == ADMIN_PASSWORD:
                     st.session_state.admin_mode = True
                     st.rerun()
@@ -323,7 +327,7 @@ with st.sidebar:
                     st.error("Неверный пароль.")
         else:
             st.success("Режим руководителя активен")
-            if st.button("⬅️ Вернуться в тренажёр", use_container_width=True):
+            if st.button("⬅️ Вернуться в тренажёр", width="stretch"):
                 st.session_state.admin_mode = False
                 st.rerun()
 
@@ -340,7 +344,7 @@ if st.session_state.admin_mode:
         </div>
         """, unsafe_allow_html=True)
     with col_back:
-        if st.button("⬅️ Назад к чату", use_container_width=True):
+        if st.button("⬅️ Назад к чату", width="stretch"):
             st.session_state.admin_mode = False
             st.rerun()
 
@@ -370,13 +374,13 @@ if st.session_state.admin_mode:
                 data=csv_data,
                 file_name=f"spin_results_{datetime.now().strftime('%Y%m%d')}.csv",
                 mime="text/csv",
-                use_container_width=True,
+                width="stretch",
                 type="primary"
             )
 
         st.dataframe(
             filtered_df[["Дата и время", "Сотрудник", "Сценарий", "Оценка"]],
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -406,7 +410,7 @@ if st.session_state.admin_mode:
 # =========================================================
 st.markdown(f"""
 <div class="hero-card">
-    <h1>💊Тренажер ОТС (Глиц/Лаваль)</h1>
+    <h1>💊 Тренажер ОТС (Глиц/Лаваль)</h1>
     <p>Сценарий: <b>{scenario_name}</b></p>
     <span class="badge">🧑‍💼 {st.session_state.employee_name}</span>
 </div>
@@ -448,6 +452,7 @@ SYSTEM_PROMPT = f"""
 if st.session_state.get("current_scenario") != scenario_name:
     st.session_state.current_scenario = scenario_name
     st.session_state.messages = []
+    st.session_state.evaluated = False
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -462,13 +467,19 @@ for msg in st.session_state.messages:
 
 # --- КНОПКА ЗАВЕРШЕНИЯ ПРЯМО В ЧАТЕ ---
 evaluate_clicked = False
-if st.session_state.messages:
+if st.session_state.messages and not st.session_state.evaluated:
     st.write("")
     evaluate_clicked = st.button(
         "📊 Завершить визит и сохранить результат",
-        use_container_width=True,
+        width="stretch",
         type="primary"
     )
+elif st.session_state.evaluated:
+    st.write("")
+    if st.button("🔄 Начать новую тренировку", width="stretch"):
+        st.session_state.messages = []
+        st.session_state.evaluated = False
+        st.rerun()
 
 user_input = st.chat_input("Напишите реплику Асель Аскаровне...")
 is_evaluation = False
@@ -503,8 +514,10 @@ if user_input:
 
     st.session_state.messages.append({"role": "assistant", "content": reply})
 
-    if is_evaluation:
+    if is_evaluation and not st.session_state.evaluated:
         score = extract_score(reply)
         transcript = format_transcript(st.session_state.messages)
         save_result(st.session_state.employee_name, scenario_name, score, reply, transcript)
+        st.session_state.evaluated = True
         st.toast(f"Результат ({score}) и переписка сохранены!", icon="✅")
+        st.rerun()
