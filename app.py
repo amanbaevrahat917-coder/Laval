@@ -68,7 +68,7 @@ def get_secret(key, default=""):
 API_KEY = get_secret("OPENROUTER_API_KEY", "")
 APP_PASSWORD = get_secret("APP_PASSWORD", "seltfar2026")
 ADMIN_PASSWORD = get_secret("ADMIN_PASSWORD", "admin2026")
-MODEL_NAME = get_secret("MODEL_NAME", "google/gemini-2.5-flash")
+MODEL_NAME = get_secret("MODEL_NAME", "openai/gpt-4o-mini")
 SUPABASE_URL = get_secret("SUPABASE_URL", "")
 SUPABASE_KEY = get_secret("SUPABASE_KEY", "")
 RESULTS_FILE = "results.csv"
@@ -492,13 +492,18 @@ if user_input:
 
     with st.chat_message("assistant", avatar="👩‍⚕️"):
         with st.spinner("Асель Аскаровна отвечает..." if not is_evaluation else "Формирую разбор и сохраняю в базу..."):
-            response = client.chat.completions.create(
-                model=MODEL_NAME,
-                messages=[{"role": "system", "content": SYSTEM_PROMPT}] + st.session_state.messages,
-                temperature=0.6
-            )
-            reply = response.choices[0].message.content
-            st.markdown(reply)
+            try:
+                response = client.chat.completions.create(
+                    model=MODEL_NAME,
+                    messages=[{"role": "system", "content": SYSTEM_PROMPT}] + st.session_state.messages,
+                    temperature=0.6
+                )
+                reply = response.choices[0].message.content
+                st.markdown(reply)
+            except Exception as e:
+                st.session_state.messages.pop()
+                st.error(f"Ошибка API ({MODEL_NAME}): {e}")
+                st.stop()
 
     st.session_state.messages.append({"role": "assistant", "content": reply})
 
@@ -523,12 +528,17 @@ if st.session_state.messages and not st.session_state.evaluated:
         client = OpenAI(api_key=API_KEY, base_url="https://openrouter.ai/api/v1")
 
         with st.spinner("Формирую разбор и сохраняю в базу..."):
-            response = client.chat.completions.create(
-                model=MODEL_NAME,
-                messages=[{"role": "system", "content": SYSTEM_PROMPT}] + st.session_state.messages,
-                temperature=0.6
-            )
-            reply = response.choices[0].message.content
+            try:
+                response = client.chat.completions.create(
+                    model=MODEL_NAME,
+                    messages=[{"role": "system", "content": SYSTEM_PROMPT}] + st.session_state.messages,
+                    temperature=0.6
+                )
+                reply = response.choices[0].message.content
+            except Exception as e:
+                st.session_state.messages.pop()
+                st.error(f"Ошибка API ({MODEL_NAME}): {e}")
+                st.stop()
 
         st.session_state.messages.append({"role": "assistant", "content": reply})
         score = extract_score(reply)
